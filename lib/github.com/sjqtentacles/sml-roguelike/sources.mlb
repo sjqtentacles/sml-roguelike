@@ -1,0 +1,16 @@
+(* Source files for the sml-roguelike library, in dependency order.
+   Vendored dependencies (sml-pqueue, sml-astar) come BEFORE our own sources;
+   roguelike reuses astar's Grid (passability/neighbours) and Dijkstra. *)
+
+$(SML_LIB)/basis/basis.mlb
+
+../sml-pqueue/pqueue.sig
+../sml-pqueue/pqueue.sml
+
+../sml-astar/astar.sig
+../sml-astar/astar.sml
+../sml-astar/dijkstra.sml
+../sml-astar/grid.sml
+
+roguelike.sig
+roguelike.sml
