@@ -103,12 +103,12 @@ struct
       val () = section "Place: deterministic seeded placement"
       val (c3, _) = P.items open5 (R.make 42) {count=3, spacing=0}
       val () = checkBool "seed 42, count 3, spacing 0 (locked)"
-                 (true, c3 = [(4,0),(3,0),(4,2)])
+                 (true, c3 = [(3,3),(1,4),(3,2)])
       val (c3b, _) = P.items open5 (R.make 42) {count=3, spacing=0}
       val () = checkBool "same seed reproduces placement" (true, c3 = c3b)
       val (c4, _) = P.items open5 (R.make 42) {count=4, spacing=2}
       val () = checkBool "seed 42, count 4, spacing 2 (locked)"
-                 (true, c4 = [(4,0),(4,2),(1,1),(2,4)])
+                 (true, c4 = [(3,3),(1,4),(2,0),(0,0)])
       val () =
         check "spacing 2 respected (Chebyshev)"
           (let
@@ -131,6 +131,61 @@ struct
       val () = section "Place: farFromSources"
       val () = checkBool "3 cells farthest from (0,0)"
                  (true, P.farFromSources fm 3 = [(4,4),(4,3),(3,4)])
+      val () = checkInt "count -1 -> none" (0, List.length (P.farFromSources fm ~1))
+      val () = checkInt "count 0 -> none" (0, List.length (P.farFromSources fm 0))
+      val () = checkInt "count above the cell count -> all" (25, List.length (P.farFromSources fm 99))
+
+      val () = section "Rng: independent draws"
+      fun draws seed n k =
+        let fun go (_, 0, acc) = List.rev acc
+              | go (r, k, acc) = let val (v, r') = R.int r n in go (r', k - 1, v :: acc) end
+        in go (R.make seed, k, []) end
+      (* locked; checked against a separate Python version of the generator *)
+      val () = checkIntList "seed 0, below 2" ([1,1,0,0,0,0,0,1,0,1,1,0], draws 0 2 12)
+      val () = checkIntList "seed 3, below 6" ([2,3,1,5,3,4,2,0,2,0,2,5], draws 3 6 12)
+      val () = checkIntList "large bound, with rejected draws"
+                 ([151757805,466462127,754184629,300819560,1028226560,296023553],
+                  draws 9 1610612736 6)
+      val () = checkIntList "bound 2^31 - 1"
+                 ([184298985,2138525816,1975001781,857075788], draws 5 2147483647 4)
+      val () = checkBool "seeds 1 and 257 differ below 256"
+                 (false, draws 1 256 6 = draws 257 256 6)
+      fun count p xs = List.length (List.filter p xs)
+      val perms =
+        List.foldl (fn (p, acc) => if List.exists (fn q => q = p) acc then acc else p :: acc) []
+          (List.tabulate (500, fn s => #1 (R.shuffle (R.make s) [0,1,2,3])))
+      val () = checkInt "shuffle reaches all 24 orders of 4" (24, List.length perms)
+      (* 5000 seeds over 25 cells: 200 expected, standard deviation 14 *)
+      val firsts = List.tabulate (5000, fn s =>
+                     List.hd (#1 (P.items open5 (R.make s) {count=1, spacing=0})))
+      val () = check "first placed cell is near uniform over seeds"
+                 (List.all (fn c => let val k = count (fn d => d = c) firsts
+                                    in k > 130 andalso k < 270 end)
+                           (P.passableCells open5))
+
+      val () = section "Flow: starts and sizes that do not fit the grid"
+      val none = F.toLists (F.compute walled [])
+      val () = checkBool "dijkstraFrom a wall = compute from a wall"
+                 (true, F.toLists (F.dijkstraFrom walled (2,0)) = none
+                        andalso F.toLists (F.compute walled [(2,0)]) = none)
+      val () = checkBool "dijkstraFrom right of the grid"
+                 (true, F.toLists (F.dijkstraFrom open5 (5,0)) = none)
+      val () = checkBool "dijkstraFrom left of the grid"
+                 (true, F.toLists (F.dijkstraFrom open5 (~1,0)) = none)
+      fun mismatch name f =
+        check name ((ignore (f ()); false) handle F.DimensionMismatch => true | _ => false)
+      val g23 = Grid.make 2 3 (fn _ => true)
+      val m23 = F.compute g23 [(0,0)]
+      val m32 = F.compute (Grid.make 3 2 (fn _ => true)) [(0,0)]
+      val () = mismatch "add 2x3 and 3x2" (fn () => F.add m23 m32)
+      val () = mismatch "add 5x5 and 2x3" (fn () => F.add fm m23)
+      val () = mismatch "rescan a 3x2 map on a 2x3 grid" (fn () => F.rescan g23 m32)
+      val () = mismatch "fleeing with a 2x3 map on a 5x5 grid" (fn () => F.fleeing open5 ~1 m23)
+
+      val () = section "Tile: render stops at the rectangle"
+      val () = checkString "walls outside the room do not connect"
+                 ("\226\148\140\226\148\128\226\148\144\n\226\148\130 \226\148\130\n\226\148\148\226\148\128\226\148\152\n",
+                  T.render (fn (x, y) => x <> 1 orelse y <> 1) 3 3)
     in
       Harness.run ()
     end

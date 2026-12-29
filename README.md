@@ -32,7 +32,7 @@ missing pieces:
   `Word`, a 16-entry Wang tile id, and box-drawing glyph lookup / `render`.
 - **`Roguelike.Rng`** + **`Roguelike.Place`** — deterministic procedural
   placement driven by an injected integer seed and a small inline pure PRNG (an
-  LCG over `Word32`, so wrap-around is identical on both compilers): place N
+  LCG over `Word32` with a mixing step, so wrap-around is identical on both compilers): place N
   non-overlapping, optionally spaced items; weighted random pick; and pick the
   cells farthest from a flow map's sources.
 
@@ -43,6 +43,7 @@ structure Roguelike : sig
   structure Flow : sig
     type flowmap
     val infinity : int
+    exception DimensionMismatch     (* add, rescan, fleeing: sizes differ *)
     val width  : flowmap -> int
     val height : flowmap -> int
     val get         : flowmap -> (int * int) -> int
@@ -126,18 +127,18 @@ Downhill path from (1,1) to the goal:
 
 Autotiled walls (box drawing):
 
-┼───┬───┼
+┌───┬───┐
 │   │   │
 │   ╵   │
 │       │
 │       │
-┼───────┼
+└───────┘
 
 Seeded item placement (seed 1234, 4 items, spacing 2):
-  (2,3) (4,3) (7,4) (7,1)
+  (7,4) (5,3) (7,1) (3,4)
 
 Weighted loot pick (seed 1234) from [(1,gold),(5,potion),(2,scroll)]:
-  scroll
+  potion
 ```
 
 ## Build & test
@@ -182,14 +183,14 @@ examples/
   demo.sml       dungeon + flow map + autotiling + placement
 test/
   harness.sml    shared assertion harness
-  test.sml       flow / autotiling / placement vectors (39 checks)
+  test.sml       flow / autotiling / placement vectors (57 checks)
   entry.sml / main.sml
 tools/polybuild  Poly/ML build wrapper
 ```
 
 ## Tests
 
-39 deterministic checks on small hand-verified grids: single- and two-goal flow
+57 deterministic checks on small hand-verified grids: single- and two-goal flow
 fields (= Manhattan/BFS distances), `scale`/`add`/`rescan`, `rollDownhill` to a
 goal and a `fleeing` map that leads away from it, wall-blocking with the
 `dijkstraFrom` (astar Dijkstra) field cross-checked against the BFS field;
