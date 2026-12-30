@@ -12,7 +12,7 @@
      * Autotiling: 4-bit and 8-bit neighbour bitmasks (via Word) and a tile/
        glyph lookup (16-entry box-drawing set).
      * Deterministic procedural placement driven by an INJECTED integer seed and
-       a small inline pure PRNG (LCG over Word32): same seed -> same layout under
+       a small inline pure PRNG (mixed LCG over Word32): same seed -> same layout under
        both MLton and Poly/ML. No environment, clock or FFI randomness.
 
    Everything is pure and deterministic. Distances are integers; `infinity`
@@ -25,6 +25,7 @@ sig
   sig
     type flowmap
     val infinity : int
+    exception DimensionMismatch
 
     val width       : flowmap -> int
     val height      : flowmap -> int
@@ -34,12 +35,16 @@ sig
 
     (* multi-source BFS distance field over passable cells (4-connected) *)
     val compute : Grid.grid -> (int * int) list -> flowmap
-    (* single-source distances via astar's Dijkstra (reuse + cross-check) *)
+    (* single-source distances via astar's Dijkstra (reuse + cross-check);
+       all `infinity` if the start is a wall or off the grid *)
     val dijkstraFrom : Grid.grid -> (int * int) -> flowmap
 
     val scale : int -> flowmap -> flowmap   (* multiply finite cells (keep inf) *)
-    val add   : flowmap -> flowmap -> flowmap (* cellwise sum; inf is absorbing *)
-    (* lower-scan normaliser: each passable cell becomes <= min neighbour + 1 *)
+    val add   : flowmap -> flowmap -> flowmap (* cellwise sum; inf is absorbing.
+                                 Raises DimensionMismatch if the sizes differ *)
+    (* lower-scan normaliser: each passable cell becomes <= min neighbour + 1.
+       Raises DimensionMismatch if the map is not the size of the grid
+       (so does `fleeing`) *)
     val rescan : Grid.grid -> flowmap -> flowmap
     (* Brogue safety/fleeing map: scale a desire map by a (negative) coeff then
        rescan into a proper gradient that leads AWAY from the original goals *)
@@ -62,11 +67,12 @@ sig
     val tile4 : word -> int
     (* box-drawing glyph for a 4-bit connection mask *)
     val glyph4 : word -> string
-    (* autotiled box-drawing rendering of a w*h wall predicate *)
+    (* autotiled box-drawing rendering of a w*h wall predicate; walls outside
+       the rectangle are ignored *)
     val render : ((int * int) -> bool) -> int -> int -> string
   end
 
-  (* ---- inline pure PRNG (LCG over Word32) ---- *)
+  (* ---- inline pure PRNG (mixed LCG over Word32) ---- *)
   structure Rng :
   sig
     type rng

@@ -12,6 +12,7 @@ struct
   struct
     type flowmap = { w : int, h : int, dist : int array }
     val infinity = 1000000000
+    exception DimensionMismatch
 
     fun width  ({ w, ... } : flowmap) = w
     fun height ({ h, ... } : flowmap) = h
@@ -66,8 +67,11 @@ struct
       let
         val w = gridW grid and h = gridH grid
         val dist = Array.array (w * h, infinity)
-        val res = Dijkstra.sssp (fn p => Grid.neighbors4 grid p)
-                                (fn a => fn b => a = b) start
+        (* sssp expands the start whatever it is, so a wall must not reach it *)
+        val res = if Grid.isWalkable grid start
+                  then Dijkstra.sssp (fn p => Grid.neighbors4 grid p)
+                                     (fn a => fn b => a = b) start
+                  else []
         val () = List.app (fn ((x, y), d) => Array.update (dist, y * w + x, Real.round d)) res
       in
         { w = w, h = h, dist = dist }
@@ -82,6 +86,7 @@ struct
     fun add (a : flowmap) (b : flowmap) =
       let
         val w = #w a and h = #h a
+        val () = if w = #w b andalso h = #h b then () else raise DimensionMismatch
       in
         { w = w, h = h,
           dist = Array.tabulate (w * h,
@@ -95,6 +100,8 @@ struct
        iterated to a fixpoint. Idempotent on proper BFS maps. *)
     fun rescan (grid : Grid.grid) ({ w, h, dist } : flowmap) =
       let
+        val () = if w = gridW grid andalso h = gridH grid then ()
+                 else raise DimensionMismatch
         val d = Array.tabulate (w * h, fn i => Array.sub (dist, i))
         fun ix (x, y) = y * w + x
         val cells = List.concat
@@ -186,10 +193,13 @@ struct
 
     fun render isWall w h =
       let
+        (* cells outside the drawn rectangle do not connect *)
+        fun isWall' (p as (x, y)) =
+          x >= 0 andalso y >= 0 andalso x < w andalso y < h andalso isWall p
         fun rowStr y =
           String.concat
             (List.tabulate (w, fn x =>
-               if isWall (x, y) then glyph4 (mask4 isWall (x, y)) else " "))
+               if isWall' (x, y) then glyph4 (mask4 isWall' (x, y)) else " "))
       in
         String.concatWith "\n" (List.tabulate (h, rowStr)) ^ "\n"
       end
@@ -200,11 +210,26 @@ struct
     type rng = Word32.word
     fun make seed = Word32.xorb (Word32.fromInt seed, 0wx9E3779B9)
     fun bump s = Word32.+ (Word32.* (s, 0w1664525), 0w1013904223)
+    (* The low bits of an LCG state repeat with a short period, so the output is
+       the state passed through a bijective mixer (MurmurHash3's fmix32). *)
+    fun mix s =
+      let
+        fun shift (x, k) = Word32.xorb (x, Word32.>> (x, k))
+        val x = Word32.* (shift (s, 0w16), 0wx85EBCA6B)
+        val x = Word32.* (shift (x, 0w13), 0wxC2B2AE35)
+      in shift (x, 0w16) end
     fun int s n =
       if n <= 0 then (0, s)
       else
-        let val s' = bump s
-        in (Word32.toInt (Word32.mod (s', Word32.fromInt n)), s') end
+        let
+          val m = Word32.fromInt n
+          (* 2^32 mod n: drawing again below it leaves a multiple of n values *)
+          val least = Word32.mod (Word32.- (0w0, m), m)
+          fun draw s =
+            let val s' = bump s
+                val x = mix s'
+            in if x < least then draw s' else (Word32.toInt (Word32.mod (x, m)), s') end
+        in draw s end
     fun shuffle s xs =
       let
         val arr = Array.fromList xs
@@ -295,7 +320,7 @@ struct
           | msort xs = let val (a, b) = split xs in merge (msort a) (msort b) end
         val sorted = msort cells
       in
-        List.take (sorted, Int.min (count, List.length sorted))
+        List.take (sorted, Int.max (0, Int.min (count, List.length sorted)))
       end
   end
 end
